@@ -562,3 +562,39 @@
   background: #eee;
   color: #333;
 }
+
+.wqf-auto-print-label {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: #1466a8;
+  font-weight: bold;
+  cursor: pointer;
+  margin-right: 8px;
+}
+.wqf-auto-print-label input {
+  margin: 0 4px 0 0;
+}
+.wqf-auto-search {
+  margin-left: 10px;
+  border: 1px solid #1466a8;
+  border-radius: 4px;
+  padding: 2px 4px;
+  color: #1466a8;
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+}
+
+.wqf-prog-time {
+  border: 1px solid #c9d8e5;
+  border-radius: 3px;
+  background: #fff;
+  color: #1466a8;
+  font-size: 11px;
+  padding: 1px 2px;
+  margin-left: 6px;
+  outline: none;
+  cursor: pointer;
+  height: 20px;
+}

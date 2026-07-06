@@ -37,10 +37,77 @@
 
   function init() {
     renderWhenReady();
+    executeAutomation();
     new MutationObserver(scheduleRender).observe(document.documentElement, {
       childList: true,
       subtree: true
     });
+  }
+
+  function triggerAutoPrint() {
+    const autoPrintState = localStorage.getItem('wqfAutoPrintState') === "1";
+    if (!autoPrintState) return;
+    setTimeout(() => {
+      const checkAll = document.querySelector('label[for="checkAll_box"]');
+      const records = document.querySelectorAll('input[name="cid[]"]');
+      if (checkAll && records.length > 0) {
+        checkAll.click();
+        setTimeout(() => {
+          const printBtn = document.querySelector('a.toolbar[onclick*="prints"]');
+          if (printBtn) printBtn.click();
+        }, 3000);
+      }
+    }, 1000);
+  }
+
+  function checkProgramSchedules() {
+    if (window.wqfScheduleExecuting) return;
+    const now = new Date();
+    const currentHHMM = now.getHours().toString().padStart(2, '0') + ':' + now.getMinutes().toString().padStart(2, '0');
+    const todayStr = now.getFullYear() + '-' + (now.getMonth()+1) + '-' + now.getDate();
+    const runKey = `wqfRun_${todayStr}_${currentHHMM}`;
+    
+    const savedPrograms = document.querySelectorAll('.wqf-program-item');
+    for (const item of savedPrograms) {
+      const progId = item.dataset.id;
+      if (!progId) continue;
+      const scheduledTime = localStorage.getItem(`wqfProgTime_${progId}`);
+      if (scheduledTime && scheduledTime === currentHHMM) {
+        const lastRun = localStorage.getItem(`wqfProgLastRun_${progId}`);
+        if (lastRun !== runKey) {
+          window.wqfScheduleExecuting = true;
+          localStorage.setItem(`wqfProgLastRun_${progId}`, runKey);
+          const applyBtn = item.querySelector('.wqf-program');
+          if (applyBtn) {
+             applyBtn.click();
+             return;
+          }
+        }
+      }
+    }
+  }
+
+  function executeAutomation() {
+    if (window.wqfAutomationExecuted) return;
+    window.wqfAutomationExecuted = true;
+    
+    triggerAutoPrint();
+  
+    setInterval(checkProgramSchedules, 10000);
+
+    const autoSearchInterval = parseInt(localStorage.getItem('wqfAutoSearchInterval') || "0", 10);
+    if (autoSearchInterval > 0) {
+      setInterval(() => {
+        const form = findFilterForm();
+        if (form) {
+           submitSearch(form);
+        } else {
+           const btn = document.querySelector('button[type="submit"]') || document.querySelector('button.btn-primary');
+           if (btn) btn.click();
+        }
+        setTimeout(triggerAutoPrint, 5000);
+      }, autoSearchInterval * 60 * 1000);
+    }
   }
 
   function scheduleRender() {
@@ -783,6 +850,7 @@
           <div class="wqf-row wqf-second-row">
             <div class="wqf-selects-inline" data-role="selects"></div>
             <div class="wqf-clip-row">
+              <label class="wqf-auto-print-label" title="Tu dong chon Tat ca va In"><input type="checkbox" id="wqf-auto-print"> Tich in</label>
               <input type="text" class="wqf-clip-text" readonly>
               <button type="button" class="wqf-btn wqf-copy-text">Copy text</button>
               <button type="button" class="wqf-btn wqf-copy-shot">Chup anh</button>
@@ -883,6 +951,17 @@
 
     select.dataset.wqfStatusReady = "1";
     select.classList.add("wqf-hidden-status-select");
+
+    const autoSearchSelect = document.createElement("select");
+    autoSearchSelect.className = "wqf-auto-search";
+    autoSearchSelect.innerHTML = `<option value="0">Tat tu tim</option><option value="1">1 phut</option><option value="2">2 phut</option><option value="3">3 phut</option><option value="5">5 phut</option>`;
+    autoSearchSelect.value = localStorage.getItem('wqfAutoSearchInterval') || "0";
+    autoSearchSelect.addEventListener('change', (e) => {
+      localStorage.setItem('wqfAutoSearchInterval', e.target.value);
+      location.reload();
+    });
+    holder.appendChild(autoSearchSelect);
+
     select.insertAdjacentElement("afterend", holder);
     select.addEventListener("change", () => syncStatusButtons(select));
     syncStatusButtons(select);
@@ -1000,6 +1079,14 @@
 
   function setupClipboardTools(form, panel) {
     updateClipText(form, panel);
+
+    const autoPrintInput = panel.querySelector("#wqf-auto-print");
+    if (autoPrintInput) {
+      autoPrintInput.checked = localStorage.getItem('wqfAutoPrintState') === "1";
+      autoPrintInput.addEventListener('change', (e) => {
+        localStorage.setItem('wqfAutoPrintState', e.target.checked ? "1" : "0");
+      });
+    }
 
     if (form.dataset.wqfClipReady !== "1") {
       form.addEventListener("change", () => updateClipText(form, panel));
@@ -1452,6 +1539,20 @@
       applyBtn.title = `Goi lai chuong trinh loc: ${program.name}`;
       item.appendChild(applyBtn);
 
+      const timeInput = document.createElement("input");
+      timeInput.type = "time";
+      timeInput.className = "wqf-prog-time";
+      timeInput.title = "Hen gio chay";
+      timeInput.value = localStorage.getItem(`wqfProgTime_${program.id}`) || "";
+      timeInput.addEventListener("change", (e) => {
+        if (e.target.value) {
+          localStorage.setItem(`wqfProgTime_${program.id}`, e.target.value);
+        } else {
+          localStorage.removeItem(`wqfProgTime_${program.id}`);
+        }
+      });
+      item.appendChild(timeInput);
+
       const removeBtn = button("x", () => removeProgram(moduleKey, program.id, form, panel));
       removeBtn.classList.add("wqf-remove");
       removeBtn.title = `Xoa ${program.name}`;
@@ -1493,6 +1594,7 @@
       group.programs.forEach((program) => {
         const item = document.createElement("span");
         item.className = "wqf-program-item";
+        item.dataset.id = program.id;
         if (program.pinned) item.classList.add("wqf-pinned");
 
         const applyBtn = button(shortProgramName(program, groupMode), () => {
@@ -1502,6 +1604,20 @@
         applyBtn.classList.add("wqf-program");
         applyBtn.title = program.name;
         item.appendChild(applyBtn);
+
+        const timeInput = document.createElement("input");
+        timeInput.type = "time";
+        timeInput.className = "wqf-prog-time";
+        timeInput.title = "Hen gio chay";
+        timeInput.value = localStorage.getItem(`wqfProgTime_${program.id}`) || "";
+        timeInput.addEventListener("change", (e) => {
+          if (e.target.value) {
+            localStorage.setItem(`wqfProgTime_${program.id}`, e.target.value);
+          } else {
+            localStorage.removeItem(`wqfProgTime_${program.id}`);
+          }
+        });
+        item.appendChild(timeInput);
 
         const removeBtn = button("x", () => removeProgram(moduleKey, program.id, form, panel));
         removeBtn.classList.add("wqf-remove");
