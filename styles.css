@@ -598,3 +598,14 @@
   cursor: pointer;
   height: 20px;
 }
+
+.wqf-prog-enable {
+  margin-left: 6px;
+  cursor: pointer;
+}
+
+.wqf-run-now {
+  margin-left: 4px;
+  color: #1466a8;
+  font-weight: bold;
+}

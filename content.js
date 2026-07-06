@@ -44,20 +44,33 @@
     });
   }
 
-  function triggerAutoPrint() {
-    const autoPrintState = localStorage.getItem('wqfAutoPrintState') === "1";
-    if (!autoPrintState) return;
+  function doTichIn() {
+    const panel = document.getElementById(APP_ID);
+    if (panel) {
+      const copyTextBtn = panel.querySelector(".wqf-copy-text");
+      if (copyTextBtn) copyTextBtn.click();
+      
+      setTimeout(() => {
+        const copyShotBtn = panel.querySelector(".wqf-copy-shot");
+        if (copyShotBtn) copyShotBtn.click();
+      }, 500);
+    }
+
     setTimeout(() => {
-      const checkAll = document.querySelector('label[for="checkAll_box"]');
-      const records = document.querySelectorAll('input[name="cid[]"]');
-      if (checkAll && records.length > 0) {
-        checkAll.click();
-        setTimeout(() => {
-          const printBtn = document.querySelector('a.toolbar[onclick*="prints"]');
-          if (printBtn) printBtn.click();
-        }, 3000);
-      }
-    }, 1000);
+      const checkAll = document.querySelector('label[for="checkAll_box"]') || document.getElementById('checkAll_box');
+      if (checkAll && !checkAll.checked) checkAll.click();
+      setTimeout(() => {
+        const printBtn = document.querySelector('a.toolbar[onclick*="prints"]') || document.querySelector('a[onclick*="prints"]');
+        if (printBtn) {
+          printBtn.click();
+        } else {
+          const script = document.createElement('script');
+          script.textContent = "if (typeof submitbutton === 'function') submitbutton('prints');";
+          document.body.appendChild(script);
+          script.remove();
+        }
+      }, 3000);
+    }, 2500);
   }
 
   function checkProgramSchedules() {
@@ -71,12 +84,15 @@
     for (const item of savedPrograms) {
       const progId = item.dataset.id;
       if (!progId) continue;
+      const isEnabled = localStorage.getItem(`wqfProgEnable_${progId}`) === "1";
+      if (!isEnabled) continue;
       const scheduledTime = localStorage.getItem(`wqfProgTime_${progId}`);
       if (scheduledTime && scheduledTime === currentHHMM) {
         const lastRun = localStorage.getItem(`wqfProgLastRun_${progId}`);
         if (lastRun !== runKey) {
           window.wqfScheduleExecuting = true;
           localStorage.setItem(`wqfProgLastRun_${progId}`, runKey);
+          sessionStorage.setItem('wqfPendingTichIn', '1');
           const applyBtn = item.querySelector('.wqf-program');
           if (applyBtn) {
              applyBtn.click();
@@ -91,7 +107,10 @@
     if (window.wqfAutomationExecuted) return;
     window.wqfAutomationExecuted = true;
     
-    triggerAutoPrint();
+    if (sessionStorage.getItem('wqfPendingTichIn') === '1') {
+      sessionStorage.removeItem('wqfPendingTichIn');
+      setTimeout(doTichIn, 1000);
+    }
   
     setInterval(checkProgramSchedules, 10000);
 
@@ -105,7 +124,6 @@
            const btn = document.querySelector('button[type="submit"]') || document.querySelector('button.btn-primary');
            if (btn) btn.click();
         }
-        setTimeout(triggerAutoPrint, 5000);
       }, autoSearchInterval * 60 * 1000);
     }
   }
@@ -180,7 +198,7 @@
         const hasDate = Array.from(current.querySelectorAll("input")).some((input) => input.type === "date" || normalize(input.placeholder).includes("ngay"));
         const controls = current.querySelectorAll("input, select, button").length;
         const rect = current.getBoundingClientRect();
-        if (hasDate && controls >= 4 && rect.height <= 180) return current;
+        if (hasDate && controls >= 4 && rect.height <= 400) return current;
       }
     }
 
@@ -191,7 +209,7 @@
         const formInputs = Array.from(el.querySelectorAll("input"));
         const hasSearch = formInputs.some((input) => normalize(input.placeholder).includes("tim"));
         const hasDate = formInputs.some((input) => input.type === "date" || normalize(input.placeholder).includes("ngay"));
-        return inputs >= 4 && hasSearch && hasDate && rect.height <= 220;
+        return inputs >= 4 && hasSearch && hasDate && rect.height <= 400;
       })
       .sort((a, b) => scoreFilterForm(b) - scoreFilterForm(a));
 
@@ -850,7 +868,7 @@
           <div class="wqf-row wqf-second-row">
             <div class="wqf-selects-inline" data-role="selects"></div>
             <div class="wqf-clip-row">
-              <label class="wqf-auto-print-label" title="Tu dong chon Tat ca va In"><input type="checkbox" id="wqf-auto-print"> Tich in</label>
+              <button type="button" class="wqf-btn" id="wqf-action-tich-in" title="Chon Tat ca va In">Tich In</button>
               <input type="text" class="wqf-clip-text" readonly>
               <button type="button" class="wqf-btn wqf-copy-text">Copy text</button>
               <button type="button" class="wqf-btn wqf-copy-shot">Chup anh</button>
@@ -1080,12 +1098,9 @@
   function setupClipboardTools(form, panel) {
     updateClipText(form, panel);
 
-    const autoPrintInput = panel.querySelector("#wqf-auto-print");
-    if (autoPrintInput) {
-      autoPrintInput.checked = localStorage.getItem('wqfAutoPrintState') === "1";
-      autoPrintInput.addEventListener('change', (e) => {
-        localStorage.setItem('wqfAutoPrintState', e.target.checked ? "1" : "0");
-      });
+    const tichInBtn = panel.querySelector("#wqf-action-tich-in");
+    if (tichInBtn) {
+      tichInBtn.addEventListener('click', doTichIn);
     }
 
     if (form.dataset.wqfClipReady !== "1") {
@@ -1319,8 +1334,42 @@
   }
 
   function isHourSelect(select) {
-    const text = normalize(select.innerText || "");
-    return text.includes("gio") || Array.from(select.options).some((option) => /\b\d{1,2}\s*h\b/i.test(option.textContent || option.value || ""));
+    const hint = normalize([
+      select.name,
+      select.id,
+      select.className,
+      select.getAttribute("data-placeholder"),
+      select.getAttribute("aria-label"),
+      select.getAttribute("title"),
+      select.innerText,
+      nearbyLabelText(select)
+    ].join(" "));
+    if (hint.includes("gio") || hint.includes("hour")) return true;
+
+    const hourOptions = Array.from(select.options).filter((option) => {
+      const rawText = (option.textContent || "").trim();
+      const rawValue = (option.value || "").trim();
+      return parseHour(rawText) !== null || parseHour(rawValue) !== null;
+    });
+    return hourOptions.length >= 3 && hourOptions.every((option) => {
+      const label = normalize(option.textContent || option.value || "");
+      return /^\d{1,2}h?$/.test(label) || label.includes("gio");
+    });
+  }
+
+  function nearbyLabelText(el) {
+    const parts = [];
+    const label = el.closest ? el.closest("label") : null;
+    if (label) parts.push(label.textContent || "");
+
+    let sibling = el.previousElementSibling;
+    for (let i = 0; sibling && i < 2; i += 1, sibling = sibling.previousElementSibling) {
+      parts.push(sibling.textContent || sibling.value || "");
+    }
+
+    const parentText = el.parentElement ? (el.parentElement.textContent || "").trim() : "";
+    if (parentText.length <= 80) parts.push(parentText);
+    return parts.join(" ");
   }
 
   function getQuickHours(form) {
@@ -1481,6 +1530,38 @@
     renderPrograms(moduleKey, form, panel);
   }
 
+  function protectProgramControl(control, item, options = {}) {
+    const originalDraggable = item.draggable;
+    const disableDrag = () => { item.draggable = false; };
+    const enableDrag = () => { item.draggable = originalDraggable; };
+    const stopBubble = (event) => event.stopPropagation();
+
+    ["pointerdown", "mousedown", "touchstart", "focus", "mouseenter"].forEach((eventName) => {
+      control.addEventListener(eventName, (event) => {
+        stopBubble(event);
+        disableDrag();
+      });
+    });
+    ["pointerup", "touchend", "mouseleave", "blur"].forEach((eventName) => {
+      control.addEventListener(eventName, enableDrag);
+    });
+    control.addEventListener("dragstart", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    control.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!options.showPicker || typeof control.showPicker !== "function") return;
+
+      try {
+        control.focus({ preventScroll: true });
+        control.showPicker();
+      } catch (error) {
+        // Some browsers only allow the native picker in very specific user gestures.
+      }
+    });
+  }
+
   function renderPrograms(moduleKey, form, panel) {
     const holder = panel.querySelector('[data-role="programs"]');
     const list = sortPrograms(readPrograms()[moduleKey] || []);
@@ -1539,6 +1620,17 @@
       applyBtn.title = `Goi lai chuong trinh loc: ${program.name}`;
       item.appendChild(applyBtn);
 
+      const enableCheck = document.createElement("input");
+      enableCheck.type = "checkbox";
+      enableCheck.className = "wqf-prog-enable";
+      enableCheck.title = "Bat/Tat hen gio";
+      enableCheck.checked = localStorage.getItem(`wqfProgEnable_${program.id}`) === "1";
+      enableCheck.addEventListener("change", (e) => {
+        localStorage.setItem(`wqfProgEnable_${program.id}`, e.target.checked ? "1" : "0");
+      });
+      protectProgramControl(enableCheck, item);
+      item.appendChild(enableCheck);
+
       const timeInput = document.createElement("input");
       timeInput.type = "time";
       timeInput.className = "wqf-prog-time";
@@ -1551,7 +1643,21 @@
           localStorage.removeItem(`wqfProgTime_${program.id}`);
         }
       });
+      protectProgramControl(timeInput, item, { showPicker: true });
       item.appendChild(timeInput);
+      
+      const runNowBtn = document.createElement("button");
+      runNowBtn.textContent = "▶";
+      runNowBtn.className = "wqf-mini wqf-run-now";
+      runNowBtn.title = "Chay luon";
+      runNowBtn.addEventListener("click", (e) => {
+         e.preventDefault();
+         e.stopPropagation();
+         sessionStorage.setItem('wqfPendingTichIn', '1');
+         applyBtn.click();
+      });
+      protectProgramControl(runNowBtn, item);
+      item.appendChild(runNowBtn);
 
       const removeBtn = button("x", () => removeProgram(moduleKey, program.id, form, panel));
       removeBtn.classList.add("wqf-remove");
@@ -1605,6 +1711,17 @@
         applyBtn.title = program.name;
         item.appendChild(applyBtn);
 
+        const enableCheck = document.createElement("input");
+        enableCheck.type = "checkbox";
+        enableCheck.className = "wqf-prog-enable";
+        enableCheck.title = "Bat/Tat hen gio";
+        enableCheck.checked = localStorage.getItem(`wqfProgEnable_${program.id}`) === "1";
+        enableCheck.addEventListener("change", (e) => {
+          localStorage.setItem(`wqfProgEnable_${program.id}`, e.target.checked ? "1" : "0");
+        });
+        protectProgramControl(enableCheck, item);
+        item.appendChild(enableCheck);
+
         const timeInput = document.createElement("input");
         timeInput.type = "time";
         timeInput.className = "wqf-prog-time";
@@ -1617,7 +1734,21 @@
             localStorage.removeItem(`wqfProgTime_${program.id}`);
           }
         });
+        protectProgramControl(timeInput, item, { showPicker: true });
         item.appendChild(timeInput);
+        
+        const runNowBtn = document.createElement("button");
+        runNowBtn.textContent = "▶";
+        runNowBtn.className = "wqf-mini wqf-run-now";
+        runNowBtn.title = "Chay luon";
+        runNowBtn.addEventListener("click", (e) => {
+           e.preventDefault();
+           e.stopPropagation();
+           sessionStorage.setItem('wqfPendingTichIn', '1');
+           applyBtn.click();
+        });
+        protectProgramControl(runNowBtn, item);
+        item.appendChild(runNowBtn);
 
         const removeBtn = button("x", () => removeProgram(moduleKey, program.id, form, panel));
         removeBtn.classList.add("wqf-remove");
@@ -1872,7 +2003,8 @@
         index,
         selector: selectorFor(select),
         value: select.value,
-        text: selectedOptionText(select)
+        text: selectedOptionText(select),
+        role: isHourSelect(select) ? "hour" : ""
       }))
     };
   }
@@ -1896,6 +2028,33 @@
         dispatchChange(select);
       }
     });
+
+    restoreStoredHourSelect(form, data);
+  }
+
+  function restoreStoredHourSelect(form, data) {
+    const hourSelect = Array.from(form.querySelectorAll("select")).find(isHourSelect);
+    const storedHour = findStoredHourSelect(data);
+    if (!hourSelect || !storedHour) return;
+
+    const hour = parseHour(storedHour.text) || parseHour(storedHour.value);
+    const option = Array.from(hourSelect.options).find((item) => {
+      return item.value === storedHour.value || parseHour(item.textContent) === hour || parseHour(item.value) === hour;
+    });
+    if (!option) return;
+
+    hourSelect.value = option.value;
+    dispatchChange(hourSelect);
+  }
+
+  function findStoredHourSelect(data) {
+    const selects = data && Array.isArray(data.selects) ? data.selects : [];
+    return selects.find((item) => item.role === "hour") || selects.find((item) => isStoredHourOptionText(item.text));
+  }
+
+  function isStoredHourOptionText(value) {
+    const text = normalize(value || "");
+    return /^\d{1,2}h?$/.test(text) || text.includes("gio");
   }
 
   function detectDatePreset(form) {
@@ -1999,16 +2158,19 @@
   }
 
   function dispatchChange(el) {
+    const inlineOnChange = el.getAttribute("onchange");
+    if (inlineOnChange) el.removeAttribute("onchange");
+
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
 
     if (window.jQuery) {
       try {
         window.jQuery(el).trigger("change");
-      } catch (_) {
-        // Some pages replace jQuery widgets during navigation; native events above are enough.
-      }
+      } catch (err) {}
     }
+
+    if (inlineOnChange) el.setAttribute("onchange", inlineOnChange);
   }
 
   function formatDateForInput(input, date) {
@@ -2090,7 +2252,7 @@
 
   function defaultProgramName(form) {
     const dates = findDateInputs(form).map((input) => input.value).filter(Boolean);
-    const hour = Array.from(form.querySelectorAll("select")).find((select) => normalize(select.innerText || "").includes("gio"));
+    const hour = Array.from(form.querySelectorAll("select")).find(isHourSelect);
     const datePreset = detectDatePreset(form);
     const selectedLabels = Array.from(form.querySelectorAll("select"))
       .filter((select) => select.value && select !== hour)
