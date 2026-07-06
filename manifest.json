@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Wameli Quick Filter",
+  "description": "Them bo loc nhanh cho module Don hang va Xuat kho don hang tren Wameli.",
+  "version": "1.0.0",
+  "permissions": ["activeTab", "tabs", "clipboardWrite", "debugger"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://phanmem.wameli.vn/admin/*"],
+      "js": ["content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
