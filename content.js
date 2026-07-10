@@ -113,6 +113,7 @@
     }
   
     setInterval(checkProgramSchedules, 10000);
+    setInterval(checkAutoReadOrders, 5000);
 
     const autoSearchInterval = parseInt(localStorage.getItem('wqfAutoSearchInterval') || "0", 10);
     if (autoSearchInterval > 0) {
@@ -151,15 +152,17 @@
     }
 
     renderInlineStatusButtons(form);
-
+    
     const oldPanel = document.getElementById(APP_ID);
     if (oldPanel && oldPanel.dataset.module === module.key && oldPanel.dataset.anchor === getAnchorSignature(form)) {
       updatePanelForModule(oldPanel, module);
+      setupAutoReadOrdersUI();
       return;
     }
 
     removePanel();
     form.insertAdjacentElement("afterend", createPanel(module, form));
+    setupAutoReadOrdersUI();
   }
 
   function detectModule() {
@@ -775,9 +778,24 @@
     button.title = "Tai lan luot tat ca file PDF dang hien tren bang";
     button.addEventListener("click", () => downloadVisiblePrintPdfs(table, button));
 
+    const speakButton = document.createElement("button");
+    speakButton.type = "button";
+    speakButton.className = "wqf-speak-count";
+    speakButton.textContent = "Đọc số đơn";
+    speakButton.title = "Đọc lớn số lượng đơn hàng trên trang";
+    speakButton.style.marginLeft = "8px";
+    speakButton.addEventListener("click", () => {
+      const rows = Array.from(table.querySelectorAll("tbody tr, tr")).filter(row => Array.from(row.children).some(cell => cell.tagName === 'TD'));
+      const count = rows.length;
+      const msg = new SpeechSynthesisUtterance(`Có ${count} đơn hàng.`);
+      msg.lang = 'vi-VN';
+      window.speechSynthesis.speak(msg);
+    });
+
     const anchor = table.closest(".box, .panel, .content, div") || table.parentElement;
     if (anchor) {
       anchor.insertAdjacentElement("beforebegin", button);
+      button.insertAdjacentElement("afterend", speakButton);
     }
   }
 
@@ -861,9 +879,7 @@
             <div class="wqf-group" data-role="hours"></div>
             <button type="button" class="wqf-btn wqf-save">Luu chuong trinh</button>
             <button type="button" class="wqf-btn wqf-clear">Xoa loc</button>
-            <button type="button" class="wqf-btn wqf-export">Xuat JSON</button>
-            <button type="button" class="wqf-btn wqf-import">Nhap JSON</button>
-            <input type="file" class="wqf-import-file" accept="application/json,.json" hidden>
+            <span id="wqf-auto-read-container"></span>
           </div>
           <div class="wqf-row wqf-second-row">
             <div class="wqf-selects-inline" data-role="selects"></div>
@@ -900,9 +916,6 @@
     panel.querySelector(".wqf-toggle").addEventListener("click", () => togglePanel(panel));
     panel.querySelector(".wqf-save").addEventListener("click", () => saveProgram(module.key, form, panel));
     panel.querySelector(".wqf-clear").addEventListener("click", () => clearFilters(form));
-    panel.querySelector(".wqf-export").addEventListener("click", exportProgramsJson);
-    panel.querySelector(".wqf-import").addEventListener("click", () => panel.querySelector(".wqf-import-file").click());
-    panel.querySelector(".wqf-import-file").addEventListener("change", (event) => importProgramsJson(event, module.key, form, panel));
     if (module.key !== "exports") setupClipboardTools(form, panel);
     renderPrograms(module.key, form, panel);
 
@@ -983,6 +996,13 @@
     select.insertAdjacentElement("afterend", holder);
     select.addEventListener("change", () => syncStatusButtons(select));
     syncStatusButtons(select);
+
+    form.style.display = 'flex';
+    form.style.flexWrap = 'nowrap';
+    form.style.overflowX = 'auto';
+    form.style.alignItems = 'center';
+    form.style.gap = '5px';
+    form.style.paddingBottom = '5px';
   }
 
   function findStatusSelect(form) {
@@ -2282,6 +2302,108 @@
     return "";
   }
 
+  function setupAutoReadOrdersUI() {
+    const url = window.location.href || "";
+    if (!url.includes("order/upload") && !url.includes("order/add")) return;
+    
+    if (document.getElementById('wqf-auto-read-panel')) return;
+
+    const panel = document.createElement('span');
+    panel.id = 'wqf-auto-read-panel';
+    panel.style.marginLeft = '15px';
+    panel.style.display = 'inline-flex';
+    panel.style.alignItems = 'center';
+    panel.style.gap = '5px';
+
+    const readBtn = document.createElement('button');
+    readBtn.type = 'button';
+    readBtn.textContent = 'Đọc';
+    readBtn.style.padding = '2px 8px';
+    readBtn.style.height = '26px';
+    readBtn.style.cursor = 'pointer';
+    readBtn.style.background = '#fff';
+    readBtn.style.border = '1px solid #ccc';
+    readBtn.style.borderRadius = '3px';
+    readBtn.title = 'Phát âm thanh đọc số đơn hàng hiện có';
+
+    readBtn.addEventListener('click', () => {
+      const pdfs = document.querySelectorAll('a[href$=".pdf"]').length;
+      const msg = new SpeechSynthesisUtterance(`Có ${pdfs} đơn hàng.`);
+      msg.lang = 'vi-VN';
+      window.speechSynthesis.speak(msg);
+    });
+
+    const autoReadSelect = document.createElement('select');
+    autoReadSelect.className = 'wqf-auto-read';
+    autoReadSelect.style.height = '26px';
+    autoReadSelect.innerHTML = `<option value="0">Tắt đọc</option><option value="1">Đọc 1p</option><option value="2">Đọc 2p</option><option value="3">Đọc 3p</option><option value="5">Đọc 5p</option>`;
+    autoReadSelect.value = localStorage.getItem('wqf_auto_read_interval') || "0";
+
+    autoReadSelect.addEventListener('change', (e) => {
+      const val = e.target.value;
+      localStorage.setItem('wqf_auto_read_interval', val);
+      if (val === "0") {
+        localStorage.setItem('wqf_auto_read_active', 'false');
+      } else {
+        localStorage.setItem('wqf_auto_read_active', 'true');
+        localStorage.setItem('wqf_auto_read_next_time', Date.now() + (parseInt(val) * 60000));
+      }
+    });
+
+    panel.appendChild(readBtn);
+    panel.appendChild(autoReadSelect);
+
+    const targetContainer = document.getElementById('wqf-auto-read-container');
+    if (targetContainer) {
+      targetContainer.appendChild(panel);
+    } else {
+      const autoSearch = document.querySelector('.wqf-auto-search');
+      if (autoSearch) {
+        autoSearch.insertAdjacentElement('afterend', panel);
+      } else {
+        const wrapper = document.querySelector('.wrap_list_pr') || document.querySelector('.table-responsive') || document.querySelector('table');
+        if (wrapper) wrapper.insertAdjacentElement('beforebegin', panel);
+      }
+    }
+  }
+
+  function checkAutoReadOrders() {
+    const url = window.location.href || "";
+    if (!url.includes("order/upload") && !url.includes("order/add")) return;
+    
+    const isActive = localStorage.getItem('wqf_auto_read_active') === 'true';
+    if (!isActive) return;
+
+    const nextTime = parseInt(localStorage.getItem('wqf_auto_read_next_time') || '0');
+    if (Date.now() >= nextTime) {
+      const pdfs = document.querySelectorAll('a[href$=".pdf"]').length;
+      const msg = new SpeechSynthesisUtterance(`Có ${pdfs} đơn hàng.`);
+      msg.lang = 'vi-VN';
+      window.speechSynthesis.speak(msg);
+
+      const intervalMinutes = parseInt(localStorage.getItem('wqf_auto_read_interval') || '5');
+      localStorage.setItem('wqf_auto_read_next_time', Date.now() + (intervalMinutes * 60000));
+    }
+  }
+
+  function isPdfPrinted(url) {
+    try {
+      const printed = JSON.parse(localStorage.getItem('wqf_printed_pdfs') || '[]');
+      return printed.includes(url);
+    } catch(e) { return false; }
+  }
+
+  function markPdfAsPrinted(url) {
+    try {
+      let printed = JSON.parse(localStorage.getItem('wqf_printed_pdfs') || '[]');
+      if (!printed.includes(url)) {
+        printed.push(url);
+        if (printed.length > 2000) printed = printed.slice(printed.length - 2000);
+        localStorage.setItem('wqf_printed_pdfs', JSON.stringify(printed));
+      }
+    } catch(e) {}
+  }
+
   function enhancePdfButtons() {
     const pdfLinks = document.querySelectorAll('.wrap_list_pr a[href$=".pdf"]');
     pdfLinks.forEach(link => {
@@ -2290,13 +2412,13 @@
       
       const copyBtn = document.createElement('button');
       copyBtn.className = 'wqf-action-pdf-btn wqf-copy-pdf-btn';
-      copyBtn.title = 'Copy PDF filename';
+      copyBtn.title = 'Copy PDF link';
       copyBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
       
       copyBtn.addEventListener('click', (e) => {
         e.preventDefault();
-        const filename = link.textContent.trim();
-        navigator.clipboard.writeText(filename).then(() => {
+        const url = link.href;
+        navigator.clipboard.writeText(url).then(() => {
           const originalHtml = copyBtn.innerHTML;
           copyBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="green" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
           setTimeout(() => {
@@ -2309,6 +2431,10 @@
       printBtn.className = 'wqf-action-pdf-btn wqf-print-pdf-btn';
       printBtn.title = 'Print PDF';
       printBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>`;
+      
+      if (isPdfPrinted(link.href)) {
+        printBtn.style.color = '#4f9d37';
+      }
       
       printBtn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -2333,6 +2459,8 @@
               console.error('Print failed', err);
               window.open(url, '_blank').print();
             }
+            markPdfAsPrinted(url);
+            printBtn.style.color = '#4f9d37';
             printBtn.style.opacity = '1';
             printBtn.style.pointerEvents = 'auto';
           }, 500);
